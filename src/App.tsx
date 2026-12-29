@@ -358,9 +358,11 @@ export function App() {
           {page === 'focus' && (
             <motion.div
               key="page-focus"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
+              // Slides with `top`, as a transform would drag the fixed snow layer along
+              className="relative"
+              initial={{ opacity: 0, top: 6 }}
+              animate={{ opacity: 1, top: 0 }}
+              exit={{ opacity: 0, top: -4 }}
               transition={{ duration: 0.12 }}
             >
               <FocusPage
