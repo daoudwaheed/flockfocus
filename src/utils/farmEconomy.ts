@@ -1,5 +1,4 @@
 import type {
-  CompanionSpecies,
   FarmDecorId,
   FarmState,
   InfrastructureId,
@@ -207,50 +206,6 @@ export const FARM_DECOR_CATALOG: FarmDecorMeta[] = [
     cost: 280,
     bonusPct: 15,
     description: 'Warm glowing logs & study bench by the fence (+15% coins).',
-  },
-]
-
-export interface CompanionCatalogMeta {
-  id: CompanionSpecies
-  name: string
-  role: string
-  emoji: string
-  unlockCost: number
-  description: string
-}
-
-export const COMPANION_CATALOG: CompanionCatalogMeta[] = [
-  {
-    id: 'sheep',
-    name: 'Woolly',
-    role: 'Meadow Sheep',
-    emoji: '🐑',
-    unlockCost: 0,
-    description: 'Your fluffy white-wool, charcoal-faced study buddy!',
-  },
-  {
-    id: 'sheepdog',
-    name: 'Biscuit',
-    role: 'Border Collie',
-    emoji: '🐕',
-    unlockCost: 140,
-    description: 'Loyal farm sheepdog! Adopting a dog on the pasture also unlocks him.',
-  },
-  {
-    id: 'lamb',
-    name: 'Pippin',
-    role: 'Baby Lamb',
-    emoji: '🤍',
-    unlockCost: 90,
-    description: 'Extra-bouncy little lamb with giant starry eyes & bell charm.',
-  },
-  {
-    id: 'barnowl',
-    name: 'Clover',
-    role: 'Barn Owl',
-    emoji: '🦉',
-    unlockCost: 220,
-    description: 'Wise night-owl living in the loft of your red study barn.',
   },
 ]
 

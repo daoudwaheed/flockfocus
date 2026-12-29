@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   DEFAULT_SETTINGS,
-  type CompanionSpecies,
+  type CompanionId,
   type DailyStats,
   type FarmDecorId,
   type FarmState,
@@ -18,7 +18,6 @@ import {
 import {
   calculateFarmRates,
   calculateSessionHarvestBonus,
-  COMPANION_CATALOG,
   createInitialFarmState,
   FARM_DECOR_CATALOG,
   getBulkSheepCost,
@@ -34,9 +33,11 @@ import {
   getTodayKey,
   getTotalWastedSec,
 } from '../utils/formatTime'
+import { getCompanion, toCompanionId } from '../utils/companions'
 import { addSpan, reclaimWasted, wasteFocusSince } from '../utils/daySpans'
 import { saveOpenedDiscoveries } from '../utils/discoveries'
 import { notifyIfAway } from '../utils/notifications'
+import { say, type Cue } from '../utils/phrases'
 import { EMPTY_FOCUS_LOG, loadSession, saveSession, type FocusLog } from '../utils/sessionStore'
 import { soundEngine } from '../utils/soundEngine'
 import { startTicker } from '../utils/ticker'
@@ -55,6 +56,20 @@ const STORAGE_KEYS = {
   farm: 'flockfocus_farm_v2',
 }
 
+/** Settings saved before the current cast still name the old companions and what they wore. */
+function updateCompanion(saved: Record<string, unknown>): Partial<TimerSettings> {
+  const { woolColor: _wool, skinTone: _skin, ...kept } = saved
+  const next = kept as Partial<TimerSettings>
+  next.activeCompanion = toCompanionId(saved.activeCompanion) ?? DEFAULT_SETTINGS.activeCompanion
+  if (saved.mascotAccessory === 'auto') next.mascotAccessory = 'none'
+  if (!saved.coats) {
+    next.coats = {}
+    // The bell came with the old sheep, it was not a choice
+    if (saved.mascotNeckwear === 'cowbell') next.mascotNeckwear = 'none'
+  }
+  return next
+}
+
 function loadSettings(): TimerSettings {
   // Until the user chooses, the snow follows their reduced-motion preference
   const defaults: TimerSettings = {
@@ -69,7 +84,7 @@ function loadSettings(): TimerSettings {
         darkMode: window.matchMedia('(prefers-color-scheme: dark)').matches,
       }
     }
-    return { ...defaults, ...JSON.parse(raw) }
+    return { ...defaults, ...updateCompanion(JSON.parse(raw)) }
   } catch {
     return defaults
   }
@@ -100,11 +115,14 @@ function loadFarm(): FarmState {
         Array.isArray(parsed.sheep) && parsed.sheep.length > 0
           ? parsed.sheep
           : base.sheep,
-      unlockedCompanions:
-        Array.isArray(parsed.unlockedCompanions) &&
-        parsed.unlockedCompanions.length > 0
-          ? parsed.unlockedCompanions
-          : base.unlockedCompanions,
+      unlockedCompanions: [
+        ...new Set([
+          ...base.unlockedCompanions,
+          ...(Array.isArray(parsed.unlockedCompanions) ? parsed.unlockedCompanions : [])
+            .map(toCompanionId)
+            .filter((id) => id !== null),
+        ]),
+      ],
     }
   } catch {
     return createInitialFarmState()
@@ -289,6 +307,24 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       }, durationMs)
     },
     []
+  )
+
+  /** An alert in the words of whoever keeps the user company. */
+  const speak = useCallback(
+    (
+      mood: MascotAlert['mood'],
+      cue: Cue,
+      facts?: { coins?: number; time?: string },
+      reclaimableSec?: number,
+      durationMs?: number
+    ) =>
+      pushAlert(
+        mood,
+        say(stateRef.current.settings.activeCompanion, cue, facts),
+        reclaimableSec,
+        durationMs
+      ),
+    [pushAlert]
   )
 
   const dismissAlert = useCallback(() => {
@@ -537,13 +573,13 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     } else if (status === 'paused') {
       document.title = `⏸ ${formatClockString(remainingSec)} Paused • FlockFocus`
     } else if (status === 'running') {
-      const icon = mode === 'focus' ? '🐑' : '☕'
-      const verb = mode === 'focus' ? 'Grazing' : 'Break'
+      const icon = mode === 'focus' ? getCompanion(settings.activeCompanion).emoji : '☕'
+      const verb = mode === 'focus' ? 'Focus' : 'Break'
       document.title = `${icon} ${formatClockString(remainingSec)} ${verb} • FlockFocus`
     } else {
       document.title = 'FlockFocus — Sheep Farm Pomodoro'
     }
-  }, [status, mode, remainingSec, overtimeSec, currentDistractionSec])
+  }, [status, mode, remainingSec, overtimeSec, currentDistractionSec, settings.activeCompanion])
 
   const triggerCelebration = useCallback(() => {
     setCelebrating(true)
@@ -630,12 +666,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
             )
           }
           triggerCelebration()
-          pushAlert(
-            'celebrate',
-            nextMode === 'longBreak'
-              ? `LEGENDARY HARVEST! +${totalSessionCoins} 🪙 & Long Break unlocked! 🎉`
-              : `BAAA-VO! Flock harvested +${totalSessionCoins} 🪙 & +25 XP! 🐑🎉`
-          )
+          speak('celebrate', 'done', { coins: totalSessionCoins })
         }
 
         if (curSettings.autoStartBreak && !isSkipped) {
@@ -675,7 +706,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
           setStatus('running')
           lastTickRef.current = Date.now()
           remainderMsRef.current = 0
-          pushAlert('encouragement', 'Break done! Flock back to grazing! 🐑🚀')
+          speak('encouragement', 'back')
         } else if (curSettings.trackBreakOvertime) {
           soundEngine.playCompleteBreak()
           setStatus('overtime')
@@ -685,17 +716,12 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
           currentOvertimeWastedRef.current = 0
           lastTickRef.current = Date.now()
           remainderMsRef.current = 0
-          pushAlert(
-            'overtime',
-            curSettings.overtimeGraceSec > 0
-              ? `Break's up! Start focusing within ${curSettings.overtimeGraceSec}s!`
-              : "Break's up! Extra idle time counts as wasted 👀"
-          )
+          speak('overtime', 'late')
         } else {
           soundEngine.playCompleteBreak()
           armTimer('focus', curSettings)
           setStatus('idle')
-          pushAlert('encouragement', 'Recharged and ready! Hit Start to graze coins ⚡')
+          speak('encouragement', 'hello')
         }
       }
     },
@@ -707,7 +733,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       flushSubIntervals,
       grantCoins,
       mutateToday,
-      pushAlert,
+      speak,
       triggerCelebration,
     ]
   )
@@ -866,10 +892,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
           if (!overtimeNudgedRef.current) {
             overtimeNudgedRef.current = true
             soundEngine.playOvertimeNudge()
-            pushAlert(
-              'overtime',
-              'Baa! Your break ended — time is slipping into Wasted! 🐑👀'
-            )
+            speak('overtime', 'late')
           }
         }
 
@@ -877,7 +900,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
           flushSubIntervals()
           armTimer('focus', s.settings)
           setStatus('idle')
-          pushAlert('encouragement', 'Looks like you stepped away. Ready when you are 🌿')
+          pushAlert('encouragement', 'Looks like you stepped away. Ready when you are.')
         }
       }
     }, 200)
@@ -889,6 +912,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     grantCoins,
     mutateToday,
     pushAlert,
+    speak,
   ])
 
   // Strict Tab-Switch Distraction Guard
@@ -937,12 +961,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
             )
           )
           reclaimSourceRef.current = 'tab'
-          pushAlert(
-            'tab_caught',
-            `Caught you wandering tabs for ${formatDuration(awaySec)}! 👀`,
-            awaySec,
-            9500
-          )
+          speak('tab_caught', 'caught', { time: formatDuration(awaySec) }, awaySec, 9500)
         } else if (awaySec > 0) {
           const usedSec = Math.min(awaySec, s.remainingSec)
           const nextRem = Math.max(0, s.remainingSec - awaySec)
@@ -966,7 +985,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
 
     document.addEventListener('visibilitychange', handleVisibility)
     return () => document.removeEventListener('visibilitychange', handleVisibility)
-  }, [completeCurrentSession, countStop, mutateToday, pushAlert])
+  }, [completeCurrentSession, countStop, mutateToday, speak])
 
   // ==================== TIMER CONTROLS ====================
   const startTimer = useCallback(() => {
@@ -978,7 +997,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       lastTickRef.current = Date.now()
       remainderMsRef.current = 0
       soundEngine.playStartFocus()
-      pushAlert('encouragement', 'Back in the meadow! Flock is grazing coins again! 🐑🪙')
+      speak('encouragement', 'back')
       return
     }
 
@@ -990,7 +1009,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       remainderMsRef.current = 0
       soundEngine.playResume()
       if (wasDistracted) {
-        pushAlert('encouragement', 'Shook off that distraction! Sheep back to grazing 🔥')
+        speak('encouragement', 'back')
       }
       return
     }
@@ -1005,10 +1024,12 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
         soundEngine.playStartBreak()
       }
     }
-  }, [armTimer, flushSubIntervals, mode, pushAlert, settings, status])
+  }, [armTimer, flushSubIntervals, mode, settings, speak, status])
 
   const pauseTimer = useCallback(() => {
     if (status !== 'running') return
+    // "Back at it" no longer holds. A question about lost time still does
+    setMascotAlert((prev) => (prev?.reclaimableSec ? prev : null))
     soundEngine.playPause()
     countStop()
     currentPauseRef.current = 0
@@ -1041,11 +1062,8 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     setStatus('distracted')
     lastTickRef.current = Date.now()
     remainderMsRef.current = 0
-    pushAlert(
-      'overtime',
-      'Logging distraction time — tap Back to Focus when you lock back in! 👀'
-    )
-  }, [countStop, flushSubIntervals, mode, pushAlert, startTimer, status])
+    speak('overtime', 'distracted')
+  }, [countStop, flushSubIntervals, mode, speak, startTimer, status])
 
   /** Holds an unfinished focus session and asks what to do with it. */
   const confirmLeave = useCallback(
@@ -1425,9 +1443,9 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       ...prev,
       coins: prev.coins - cost,
       sheepdogs: prev.sheepdogs + 1,
-      unlockedCompanions: prev.unlockedCompanions.includes('sheepdog')
+      unlockedCompanions: prev.unlockedCompanions.includes('dog')
         ? prev.unlockedCompanions
-        : [...prev.unlockedCompanions, 'sheepdog'],
+        : [...prev.unlockedCompanions, 'dog'],
     }))
     return true
   }, [])
@@ -1463,19 +1481,18 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     return true
   }, [])
 
-  const unlockCompanion = useCallback((species: CompanionSpecies): boolean => {
+  const unlockCompanion = useCallback((id: CompanionId): boolean => {
     const curFarm = stateRef.current.farm
-    const meta = COMPANION_CATALOG.find((c) => c.id === species)
-    if (!meta || curFarm.unlockedCompanions.includes(species)) return false
-    if (curFarm.coins < meta.unlockCost) return false
+    const { cost } = getCompanion(id)
+    if (curFarm.unlockedCompanions.includes(id) || curFarm.coins < cost) return false
 
     soundEngine.playBuy()
     setFarm((prev) => ({
       ...prev,
-      coins: prev.coins - meta.unlockCost,
-      unlockedCompanions: [...prev.unlockedCompanions, species],
+      coins: prev.coins - cost,
+      unlockedCompanions: [...prev.unlockedCompanions, id],
     }))
-    setSettings((prev) => ({ ...prev, activeCompanion: species }))
+    setSettings((prev) => ({ ...prev, activeCompanion: id }))
     return true
   }, [])
 

@@ -14,7 +14,7 @@ import {
 import { useCallback, useEffect, useRef } from 'react'
 import { AbandonModal } from './components/AbandonModal'
 import { AlertToast } from './components/AlertToast'
-import { MascotAvatar } from './components/MascotAvatar'
+import { MascotAvatar } from './components/mascot/MascotAvatar'
 import { useFullScreen } from './hooks/useFullScreen'
 import { useHashPage } from './hooks/useHashPage'
 import { usePomodoroEngine } from './hooks/usePomodoroEngine'
@@ -193,7 +193,7 @@ export function App() {
               transition={{ duration: 0.4 }}
               className="w-9 h-9 rounded-xl bg-[#2F8F63] flex items-center justify-center shadow-xs select-none"
             >
-              <MascotAvatar species="sheep" size={26} />
+              <MascotAvatar who="sheep" size={30} />
             </motion.div>
             <span
               className={`font-display text-lg font-bold tracking-tight ${
@@ -509,6 +509,8 @@ export function App() {
 
       <AlertToast
         alert={page === 'focus' ? null : mascotAlert}
+        who={settings.activeCompanion}
+        coatId={settings.coats[settings.activeCompanion]}
         onReclaim={reclaimTabAwayTime}
         onDismiss={dismissAlert}
       />

@@ -16,24 +16,24 @@ import {
 import { useMemo, useState } from 'react'
 import { ClockFace } from '../components/ClockFace'
 import { DeleteProgressDialog } from '../components/DeleteProgressDialog'
-import { FarmMascot, type MascotMood } from '../components/FarmMascot'
-import { MascotAvatar } from '../components/MascotAvatar'
+import { Mascot } from '../components/mascot/Mascot'
+import { MascotAvatar } from '../components/mascot/MascotAvatar'
+import { TactileButton } from '../components/TactileButton'
 import { useNotificationSetting } from '../hooks/useNotificationSetting'
 import {
   CLOCK_FACES,
   DEFAULT_PRESETS,
   type AmbientSoundType,
   type ClockFaceId,
-  type CompanionSpecies,
+  type CompanionId,
   type FarmState,
   type MascotAccessory,
+  type MascotMood,
   type MascotNeckwear,
   type PresetConfig,
-  type SkinTone,
   type TimerSettings,
-  type WoolColor,
 } from '../types/pomodoro'
-import { COMPANION_CATALOG } from '../utils/farmEconomy'
+import { COMPANIONS, getCoat, getCompanion } from '../utils/companions'
 import { formatDuration } from '../utils/formatTime'
 import {
   formatDay,
@@ -52,12 +52,12 @@ interface CustomizePageProps {
   isTimerActive: boolean
   onUpdateSettings: (patch: Partial<TimerSettings>) => void
   onApplyPreset: (preset: PresetConfig) => void
-  onUnlockCompanion: (species: CompanionSpecies) => boolean
+  onUnlockCompanion: (id: CompanionId) => boolean
   onDeleteProgress: (withPasture: boolean) => void
 }
 
 type SettingsSection = 'timer' | 'clock' | 'companion' | 'rules' | 'audio' | 'data'
-type CompanionSubTab = 'species' | 'colors' | 'wardrobe' | 'moods'
+type CompanionSubTab = 'characters' | 'colors' | 'wardrobe' | 'moods'
 
 const SIDEBAR_ITEMS: {
   id: SettingsSection
@@ -67,7 +67,7 @@ const SIDEBAR_ITEMS: {
 }[] = [
   { id: 'timer', label: 'Timer', hint: 'Presets & lengths', icon: Clock },
   { id: 'clock', label: 'Clock face', hint: 'Ring, flip, hands', icon: AlarmClock },
-  { id: 'companion', label: 'Companion', hint: 'Mascot wardrobe', icon: Palette },
+  { id: 'companion', label: 'Companion', hint: 'Characters & colors', icon: Palette },
   { id: 'rules', label: 'Focus rules', hint: 'Guards & flow', icon: Shield },
   { id: 'audio', label: 'Audio & theme', hint: 'Sound & appearance', icon: Volume2 },
   { id: 'data', label: 'Your data', hint: 'Delete progress', icon: Database },
@@ -185,8 +185,10 @@ export function CustomizePage({
   onDeleteProgress,
 }: CustomizePageProps) {
   const [section, setSection] = useState<SettingsSection>('timer')
-  const [compTab, setCompTab] = useState<CompanionSubTab>('species')
+  const [compTab, setCompTab] = useState<CompanionSubTab>('characters')
   const [previewMood, setPreviewMood] = useState<MascotMood>('idle')
+  // A locked companion on trial. Nothing is bought until the user says so
+  const [trying, setTrying] = useState<CompanionId | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const notifications = useNotificationSetting(settings, onUpdateSettings)
   const recorded = useMemo(() => {
@@ -199,8 +201,9 @@ export function CustomizePage({
   const longBreakMin = Math.max(1, Math.round(settings.longBreakDurationSec / 60))
   const isDemoMode =
     settings.focusDurationSec < 60 || settings.shortBreakDurationSec < 60
-  const isSheepLike =
-    settings.activeCompanion === 'sheep' || settings.activeCompanion === 'lamb'
+  const shownCompanion = getCompanion(trying ?? settings.activeCompanion)
+  const shownCoat = getCoat(shownCompanion.id, settings.coats[shownCompanion.id])
+  const coinsMissing = trying ? Math.max(0, Math.ceil(shownCompanion.cost - farm.coins)) : 0
 
   const setMinutes = (
     key: 'focusDurationSec' | 'shortBreakDurationSec' | 'longBreakDurationSec',
@@ -528,7 +531,7 @@ export function CustomizePage({
               </motion.div>
             )}
 
-            {/* ==================== SECTION 2: COMPANION STUDIO (With 4 Sub-Option Tabs!) ==================== */}
+            {/* ==================== SECTION 2: COMPANION STUDIO ==================== */}
             {section === 'companion' && (
               <motion.div
                 key="set-companion"
@@ -553,7 +556,7 @@ export function CustomizePage({
                   >
                     {(
                       [
-                        { id: 'species', label: 'Species' },
+                        { id: 'characters', label: 'Characters' },
                         { id: 'colors', label: 'Colors' },
                         { id: 'wardrobe', label: 'Wardrobe' },
                         { id: 'moods', label: 'Moods' },
@@ -568,7 +571,7 @@ export function CustomizePage({
                             soundEngine.playClick()
                             setCompTab(t.id)
                           }}
-                          className="px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors"
+                          className="px-2 sm:px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors"
                           style={{
                             backgroundColor: active ? 'var(--bg-card)' : 'transparent',
                             color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
@@ -584,87 +587,110 @@ export function CustomizePage({
 
                 {/* Live Preview Stage */}
                 <div
-                  className="rounded-3xl border py-5 flex items-center justify-center"
+                  className="rounded-3xl border px-4 pt-4 pb-5 flex flex-col items-center"
                   style={{
                     backgroundColor: 'var(--bg-canvas)',
                     borderColor: 'var(--border-card)',
                   }}
                 >
-                  <FarmMascot
-                    species={settings.activeCompanion}
-                    woolColor={settings.woolColor}
-                    skinTone={settings.skinTone}
-                    accessory={settings.mascotAccessory}
-                    neckwear={settings.mascotNeckwear}
+                  <Mascot
+                    who={shownCompanion.id}
+                    coatId={shownCoat.id}
+                    hat={settings.mascotAccessory}
+                    neck={settings.mascotNeckwear}
                     mode="focus"
                     status="idle"
-                    celebrating={false}
                     forcedMood={previewMood}
-                    hideSpeechBubble
                     size={190}
                   />
+                  <div className="mt-3 max-w-sm text-center">
+                    <h3 className="font-display text-base font-bold">
+                      {shownCompanion.name}{' '}
+                      <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+                        the {shownCompanion.role.toLowerCase()}
+                      </span>
+                    </h3>
+                    <p
+                      className="text-xs font-medium text-balance"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {previewMood === 'focus' ? `${shownCompanion.focusAct}.` : shownCompanion.bio}
+                    </p>
+                  </div>
+                  {trying && (
+                    <div className="mt-3.5 flex items-center gap-2">
+                      <TactileButton
+                        size="sm"
+                        color={coinsMissing ? 'neutral' : 'green'}
+                        disabled={coinsMissing > 0}
+                        onClick={() => {
+                          if (!onUnlockCompanion(trying)) return
+                          setTrying(null)
+                          setPreviewMood('celebrate')
+                        }}
+                      >
+                        {coinsMissing
+                          ? `${coinsMissing} coins to go`
+                          : `Bring ${shownCompanion.name} home · ${shownCompanion.cost} coins`}
+                      </TactileButton>
+                    </div>
+                  )}
                 </div>
 
                 {/* Sub-Tab Content (One Clean Group at a Time!) */}
                 <AnimatePresence mode="wait">
-                  {compTab === 'species' && (
+                  {compTab === 'characters' && (
                     <motion.div
-                      key="ct-species"
+                      key="ct-characters"
                       initial={{ opacity: 0, y: 4 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -4 }}
                       transition={{ duration: 0.1 }}
-                      className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                      className="grid grid-cols-2 sm:grid-cols-4 gap-3"
                     >
-                      {COMPANION_CATALOG.map((comp) => {
+                      {COMPANIONS.map((comp) => {
                         const unlocked = farm.unlockedCompanions.includes(comp.id)
-                        const active = settings.activeCompanion === comp.id
-                        const canAfford = farm.coins >= comp.unlockCost
+                        const shown = shownCompanion.id === comp.id
 
                         return (
                           <button
                             key={comp.id}
                             type="button"
+                            aria-pressed={shown}
                             onClick={() => {
-                              if (unlocked) {
-                                if (comp.id === 'sheepdog') soundEngine.playBark()
-                                else soundEngine.playBaa()
-                                onUpdateSettings({ activeCompanion: comp.id })
-                              } else if (canAfford) {
-                                onUnlockCompanion(comp.id)
-                              }
+                              soundEngine.playVoice(comp.id)
+                              setPreviewMood('idle')
+                              setTrying(unlocked ? null : comp.id)
+                              if (unlocked) onUpdateSettings({ activeCompanion: comp.id })
                             }}
-                            className="rounded-2xl border p-3.5 text-left flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                            className="rounded-2xl border px-2 pt-3 pb-2.5 flex flex-col items-center text-center cursor-pointer transition-colors"
                             style={{
-                              borderColor: active ? '#2F8F63' : 'var(--border-card)',
-                              backgroundColor: active
-                                ? 'rgba(47, 143, 99, 0.08)'
-                                : 'var(--bg-canvas)',
-                              opacity: unlocked || canAfford ? 1 : 0.6,
+                              borderColor: shown ? '#2F8F63' : 'var(--border-card)',
+                              backgroundColor: shown ? 'rgba(47, 143, 99, 0.08)' : 'var(--bg-canvas)',
                             }}
                           >
-                            <div className="flex items-center gap-3">
-                              <MascotAvatar species={comp.id} size={38} />
-                              <div>
-                                <div className="font-display text-sm font-bold">{comp.name}</div>
-                                <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-                                  {comp.role}
-                                </div>
-                              </div>
-                            </div>
+                            <span style={{ opacity: unlocked || shown ? 1 : 0.55 }}>
+                              <MascotAvatar
+                                who={comp.id}
+                                coat={getCoat(comp.id, settings.coats[comp.id])}
+                                size={60}
+                              />
+                            </span>
+                            <span className="mt-1.5 font-display text-sm font-bold">{comp.name}</span>
                             {unlocked ? (
-                              active && (
-                                <span className="rounded-full bg-[#2F8F63] px-2 py-0.5 text-[10px] font-semibold text-white">
-                                  Active
-                                </span>
-                              )
+                              <span
+                                className="text-[11px] font-medium leading-5"
+                                style={{ color: 'var(--text-secondary)' }}
+                              >
+                                {comp.role}
+                              </span>
                             ) : (
                               <span
-                                className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-[#B47818] dark:text-[#F0C165]"
-                                style={{ backgroundColor: 'rgba(212, 145, 42, 0.14)' }}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold leading-5 text-[#9A6410] dark:text-[#F0C165]"
+                                aria-label={`Locked, ${comp.cost} coins`}
                               >
                                 <Lock className="w-2.5 h-2.5" />
-                                {comp.unlockCost}
+                                {comp.cost}
                               </span>
                             )}
                           </button>
@@ -680,98 +706,32 @@ export function CustomizePage({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -4 }}
                       transition={{ duration: 0.1 }}
-                      className="space-y-4"
+                      className="grid grid-cols-2 sm:grid-cols-4 gap-3"
                     >
-                      {!isSheepLike ? (
-                        <div className="text-xs font-medium py-4 text-center" style={{ color: 'var(--text-secondary)' }}>
-                          Wool & skin tone customization is available for Woolly and Pippin.
-                        </div>
-                      ) : (
-                        <>
-                          <div>
-                            <div className="text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>
-                              Wool color
-                            </div>
-                            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                              {(
-                                [
-                                  { id: 'snow', label: 'White', swatch: '#FFFDF9' },
-                                  { id: 'cream', label: 'Cream', swatch: '#FFF8E8' },
-                                  { id: 'lavender', label: 'Lilac', swatch: '#E6D6FA' },
-                                  { id: 'peach', label: 'Peach', swatch: '#FADAC7' },
-                                  { id: 'charcoal', label: 'Smoky', swatch: '#4E4A52' },
-                                  { id: 'golden', label: 'Gold', swatch: '#F5CA4C' },
-                                ] as { id: WoolColor; label: string; swatch: string }[]
-                              ).map((w) => {
-                                const active = settings.woolColor === w.id
-                                return (
-                                  <button
-                                    key={w.id}
-                                    type="button"
-                                    onClick={() => {
-                                      soundEngine.playClick()
-                                      onUpdateSettings({ woolColor: w.id })
-                                    }}
-                                    className="rounded-xl border p-2.5 flex flex-col items-center gap-1.5 cursor-pointer"
-                                    style={{
-                                      borderColor: active ? '#2F8F63' : 'var(--border-card)',
-                                      backgroundColor: active
-                                        ? 'rgba(47, 143, 99, 0.08)'
-                                        : 'var(--bg-canvas)',
-                                    }}
-                                  >
-                                    <span
-                                      className="w-6 h-6 rounded-full border border-black/10"
-                                      style={{ backgroundColor: w.swatch }}
-                                    />
-                                    <span className="text-[11px] font-semibold">{w.label}</span>
-                                  </button>
-                                )
-                              })}
-                            </div>
-                          </div>
-
-                          <div>
-                            <div className="text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>
-                              Face & hoof tone
-                            </div>
-                            <div className="grid grid-cols-3 gap-2">
-                              {(
-                                [
-                                  { id: 'charcoal', label: 'Dark grey', swatch: '#353138' },
-                                  { id: 'midnight', label: 'Jet black', swatch: '#232127' },
-                                  { id: 'espresso', label: 'Warm cocoa', swatch: '#4B3932' },
-                                ] as { id: SkinTone; label: string; swatch: string }[]
-                              ).map((sk) => {
-                                const active = settings.skinTone === sk.id
-                                return (
-                                  <button
-                                    key={sk.id}
-                                    type="button"
-                                    onClick={() => {
-                                      soundEngine.playClick()
-                                      onUpdateSettings({ skinTone: sk.id })
-                                    }}
-                                    className="rounded-xl border px-3 py-2.5 flex items-center gap-2.5 cursor-pointer"
-                                    style={{
-                                      borderColor: active ? '#2F8F63' : 'var(--border-card)',
-                                      backgroundColor: active
-                                        ? 'rgba(47, 143, 99, 0.08)'
-                                        : 'var(--bg-canvas)',
-                                    }}
-                                  >
-                                    <span
-                                      className="w-5 h-5 rounded-full shrink-0 border border-white/25"
-                                      style={{ backgroundColor: sk.swatch }}
-                                    />
-                                    <span className="text-xs font-semibold">{sk.label}</span>
-                                  </button>
-                                )
-                              })}
-                            </div>
-                          </div>
-                        </>
-                      )}
+                      {shownCompanion.coats.map((coat) => {
+                        const active = shownCoat.id === coat.id
+                        return (
+                          <button
+                            key={`${shownCompanion.id} ${coat.id}`}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              soundEngine.playClick()
+                              onUpdateSettings({
+                                coats: { ...settings.coats, [shownCompanion.id]: coat.id },
+                              })
+                            }}
+                            className="rounded-2xl border px-2 pt-3 pb-2.5 flex flex-col items-center gap-1.5 cursor-pointer transition-colors"
+                            style={{
+                              borderColor: active ? '#2F8F63' : 'var(--border-card)',
+                              backgroundColor: active ? 'rgba(47, 143, 99, 0.08)' : 'var(--bg-canvas)',
+                            }}
+                          >
+                            <MascotAvatar who={shownCompanion.id} coat={coat} size={60} />
+                            <span className="text-xs font-semibold">{coat.label}</span>
+                          </button>
+                        )
+                      })}
                     </motion.div>
                   )}
 
@@ -791,11 +751,11 @@ export function CustomizePage({
                         <div className="flex flex-wrap gap-2">
                           {(
                             [
-                              { id: 'cowbell', label: 'Cowbell' },
-                              { id: 'bandana', label: 'Bandana' },
-                              { id: 'scarf', label: 'Scarf' },
-                              { id: 'bowtie', label: 'Bowtie' },
                               { id: 'none', label: 'None' },
+                              { id: 'scarf', label: 'Scarf' },
+                              { id: 'bandana', label: 'Bandana' },
+                              { id: 'bowtie', label: 'Bow tie' },
+                              { id: 'cowbell', label: 'Cowbell' },
                             ] as { id: MascotNeckwear; label: string }[]
                           ).map((n) => {
                             const active = settings.mascotNeckwear === n.id
@@ -828,13 +788,13 @@ export function CustomizePage({
                         <div className="flex flex-wrap gap-2">
                           {(
                             [
-                              { id: 'auto', label: 'Auto-switch' },
-                              { id: 'glasses', label: 'Glasses' },
-                              { id: 'headphones', label: 'Headphones' },
+                              { id: 'none', label: 'None' },
+                              { id: 'beanie', label: 'Beanie' },
                               { id: 'strawhat', label: 'Straw hat' },
                               { id: 'gradcap', label: 'Grad cap' },
                               { id: 'crown', label: 'Crown' },
-                              { id: 'none', label: 'None' },
+                              { id: 'glasses', label: 'Glasses' },
+                              { id: 'headphones', label: 'Headphones' },
                             ] as { id: MascotAccessory; label: string }[]
                           ).map((acc) => {
                             const active = settings.mascotAccessory === acc.id
@@ -848,8 +808,8 @@ export function CustomizePage({
                                 }}
                                 className="rounded-full border px-3.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors"
                                 style={{
-                                  borderColor: active ? '#3B82A6' : 'var(--border-card)',
-                                  backgroundColor: active ? '#3B82A6' : 'var(--bg-canvas)',
+                                  borderColor: active ? '#2F8F63' : 'var(--border-card)',
+                                  backgroundColor: active ? '#2F8F63' : 'var(--bg-canvas)',
                                   color: active ? '#FFFFFF' : 'var(--text-secondary)',
                                 }}
                               >
@@ -877,7 +837,7 @@ export function CustomizePage({
                           { id: 'focus', label: 'Focusing' },
                           { id: 'break', label: 'Break' },
                           { id: 'paused', label: 'Paused' },
-                          { id: 'wasted', label: 'Overtime' },
+                          { id: 'wasted', label: 'Losing time' },
                           { id: 'celebrate', label: 'Celebrate' },
                         ] as { id: MascotMood; label: string }[]
                       ).map((m) => {

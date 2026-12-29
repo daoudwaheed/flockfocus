@@ -22,7 +22,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ClockFace } from '../components/ClockFace'
-import { FarmMascot } from '../components/FarmMascot'
+import { Mascot } from '../components/mascot/Mascot'
 import { SnowLayer } from '../components/SnowLayer'
 import { TactileButton, type ButtonColor } from '../components/TactileButton'
 import { useFitScale } from '../hooks/useFitScale'
@@ -389,19 +389,16 @@ export function FocusPage({
           {/* Center Stage: Companion + Minimal Timer Ring */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-6 items-center md:my-2">
             <div className="md:col-span-5 flex justify-center">
-              <FarmMascot
-                species={settings.activeCompanion}
-                woolColor={settings.woolColor}
-                skinTone={settings.skinTone}
-                accessory={settings.mascotAccessory}
-                neckwear={settings.mascotNeckwear}
+              <Mascot
+                who={settings.activeCompanion}
+                coatId={settings.coats[settings.activeCompanion]}
+                hat={settings.mascotAccessory}
+                neck={settings.mascotNeckwear}
                 mode={mode}
                 status={status}
                 celebrating={celebrating}
                 overtimeSec={overtimeSec}
                 overtimeGraceSec={settings.overtimeGraceSec}
-                currentPauseSec={currentPauseSec}
-                currentDistractionSec={currentDistractionSec}
                 alert={mascotAlert}
                 onReclaimTabTime={onReclaimTabTime}
                 onDismissAlert={onDismissAlert}

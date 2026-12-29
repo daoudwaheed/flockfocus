@@ -9,26 +9,26 @@ export type TimerStatus =
   | 'overtime'
   | 'distracted'
 
-export type CompanionSpecies = 'sheep' | 'sheepdog' | 'lamb' | 'barnowl'
+export type CompanionId =
+  | 'sheep'
+  | 'dog'
+  | 'owl'
+  | 'cat'
+  | 'frog'
+  | 'capybara'
+  | 'goose'
+  | 'snail'
 
-export type WoolColor =
-  | 'snow'
-  | 'cream'
-  | 'lavender'
-  | 'peach'
-  | 'charcoal'
-  | 'golden'
-
-export type SkinTone = 'charcoal' | 'midnight' | 'espresso'
+export type MascotMood = 'idle' | 'focus' | 'break' | 'paused' | 'wasted' | 'celebrate'
 
 export type MascotAccessory =
-  | 'auto'
   | 'none'
   | 'glasses'
   | 'headphones'
   | 'strawhat'
   | 'gradcap'
   | 'crown'
+  | 'beanie'
 
 export type MascotNeckwear = 'none' | 'bandana' | 'cowbell' | 'scarf' | 'bowtie'
 
@@ -64,9 +64,9 @@ export interface TimerSettings {
   clockFace: ClockFaceId
   snowfall: boolean
   darkMode: boolean
-  activeCompanion: CompanionSpecies
-  woolColor: WoolColor
-  skinTone: SkinTone
+  activeCompanion: CompanionId
+  /** The colours picked for each companion. Missing means its own. */
+  coats: Partial<Record<CompanionId, string>>
   mascotAccessory: MascotAccessory
   mascotNeckwear: MascotNeckwear
 }
@@ -177,7 +177,7 @@ export interface FarmState {
   sheepdogs: number // 0 to 2 herding border collies
   upgrades: Record<InfrastructureId, number>
   decor: FarmDecorId[]
-  unlockedCompanions: CompanionSpecies[]
+  unlockedCompanions: CompanionId[]
 }
 
 export const DEFAULT_PRESETS: PresetConfig[] = [
@@ -265,8 +265,7 @@ export const DEFAULT_SETTINGS: TimerSettings = {
   snowfall: true,
   darkMode: false,
   activeCompanion: 'sheep',
-  woolColor: 'snow',
-  skinTone: 'charcoal',
-  mascotAccessory: 'auto',
-  mascotNeckwear: 'cowbell',
+  coats: {},
+  mascotAccessory: 'none',
+  mascotNeckwear: 'none',
 }

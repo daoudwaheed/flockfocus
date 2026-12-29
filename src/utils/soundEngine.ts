@@ -1,4 +1,4 @@
-import type { AmbientSoundType } from '../types/pomodoro'
+import type { AmbientSoundType, CompanionId } from '../types/pomodoro'
 
 class SoundEngine {
   private ctx: AudioContext | null = null
@@ -160,6 +160,33 @@ class SoundEngine {
     // Cheerful double puppy yip!
     this.playTone(520, 0, 0.07, 'triangle', 0.2, 740)
     this.playTone(560, 0.11, 0.09, 'triangle', 0.2, 810)
+  }
+
+  /** What each companion sounds like when you pet it. */
+  public playVoice(who: CompanionId) {
+    switch (who) {
+      case 'sheep':
+        return this.playBaa()
+      case 'dog':
+        return this.playBark()
+      case 'owl':
+        this.playTone(340, 0, 0.14, 'sine', 0.24, 300)
+        return this.playTone(330, 0.2, 0.3, 'sine', 0.24, 262)
+      case 'cat':
+        // Starts as a purr, ends as a question
+        this.playTone(300, 0, 0.09, 'triangle', 0.14, 360)
+        return this.playTone(430, 0.08, 0.16, 'triangle', 0.18, 720)
+      case 'frog':
+        this.playTone(150, 0, 0.07, 'square', 0.07, 230)
+        return this.playTone(170, 0.11, 0.12, 'square', 0.08, 300)
+      case 'capybara':
+        return this.playTone(196, 0, 0.28, 'sine', 0.28, 220)
+      case 'goose':
+        this.playTone(340, 0, 0.16, 'sawtooth', 0.09, 290)
+        return this.playTone(510, 0.01, 0.13, 'triangle', 0.13, 430)
+      case 'snail':
+        return this.playTone(190, 0, 0.34, 'triangle', 0.18, 860)
+    }
   }
 
   public playCoin() {

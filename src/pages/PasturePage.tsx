@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Check, Coins, Fence, Home, Sparkles, TrendingUp } from 'lucide-react'
 import { useState } from 'react'
-import { MascotAvatar } from '../components/MascotAvatar'
+import { MascotAvatar } from '../components/mascot/MascotAvatar'
 import { PastureScene } from '../components/PastureScene'
 import { TactileButton } from '../components/TactileButton'
 import type {
@@ -23,7 +23,19 @@ import {
   MAX_SHEEPDOGS,
   SHEEP_BREEDS,
 } from '../utils/farmEconomy'
+import type { Coat } from '../utils/companions'
 import { soundEngine } from '../utils/soundEngine'
+
+/** The herding dogs out on the pasture are black and white. */
+const COLLIE: Coat = {
+  id: 'collie',
+  label: 'Collie',
+  main: '#4A4550',
+  shade: '#322E38',
+  soft: '#FFFDF8',
+  accent: '#E76F51',
+  limb: '#4A4550',
+}
 
 interface PasturePageProps {
   farm: FarmState
@@ -264,11 +276,18 @@ export function PasturePage({
                                   }}
                                 >
                                   <MascotAvatar
-                                    species={breedId === 'lamb' ? 'lamb' : 'sheep'}
-                                    woolFill={meta.woolFill}
-                                    woolShade={meta.woolShade}
-                                    skinFill={meta.skinFill}
-                                    size={32}
+                                    who="sheep"
+                                    coat={{
+                                      id: breedId,
+                                      label: meta.name,
+                                      main: meta.woolFill,
+                                      shade: meta.woolShade,
+                                      soft: meta.skinFill,
+                                      accent: '#F4978E',
+                                      limb: meta.skinFill,
+                                      ink: '#FFF8EC',
+                                    }}
+                                    size={34}
                                   />
                                 </div>
                                 <div>
@@ -328,7 +347,7 @@ export function PasturePage({
                           borderColor: 'rgba(59, 130, 166, 0.35)',
                         }}
                       >
-                        <MascotAvatar species="sheepdog" size={40} />
+                        <MascotAvatar who="dog" coat={COLLIE} size={42} />
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
@@ -350,7 +369,7 @@ export function PasturePage({
                           style={{ color: 'var(--text-secondary)' }}
                         >
                           Orbits your herd on the pasture and adds +15% to all grazing coins.
-                          First dog also unlocks Biscuit as your study companion.
+                          First dog also unlocks Noodle as your study companion.
                         </p>
                       </div>
                     </div>

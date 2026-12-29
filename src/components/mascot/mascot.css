@@ -1,0 +1,219 @@
+/* Loops for the companions. Each takes its size from --a and its length from --d,
+   so one set of moves serves every character. */
+.mv {
+  animation: var(--d) ease-in-out var(--w, 0s) infinite;
+}
+
+.mv-sway { animation-name: mv-sway; }
+.mv-bob { animation-name: mv-bob; }
+.mv-slide { animation-name: mv-slide; }
+.mv-breathe { animation-name: mv-breathe; }
+.mv-hop { animation-name: mv-hop; }
+.mv-flick { animation-name: mv-flick; }
+.mv-wave { animation-name: mv-wave; }
+.mv-tap { animation-name: mv-tap; }
+.mv-tilt { animation-name: mv-tilt; }
+.mv-shake { animation-name: mv-shake; }
+.mv-spin { animation-name: mv-spin; animation-timing-function: linear; }
+.mv-rise { animation-name: mv-rise; animation-timing-function: ease-out; }
+.mv-fall { animation-name: mv-fall; animation-timing-function: linear; }
+.mv-pass { animation-name: mv-pass; animation-timing-function: linear; }
+.mv-blink { animation-name: mv-blink; }
+.mv-page { animation-name: mv-page; }
+.mv-nudge { animation-name: mv-nudge; }
+.mv-push { animation-name: mv-push; }
+.mv-puff { animation-name: mv-puff; }
+.mv-inch { animation-name: mv-inch; }
+.mv-lunge { animation-name: mv-lunge; }
+.mv-shadow { animation-name: mv-shadow; }
+
+@keyframes mv-sway {
+  0%, 100% { transform: rotate(calc(var(--a) * -1deg)); }
+  50% { transform: rotate(calc(var(--a) * 1deg)); }
+}
+
+@keyframes mv-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(calc(var(--a) * -1px)); }
+}
+
+@keyframes mv-slide {
+  0%, 100% { transform: translateX(calc(var(--a) * -1px)); }
+  50% { transform: translateX(calc(var(--a) * 1px)); }
+}
+
+@keyframes mv-breathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(calc(1 - var(--a) * 0.006), calc(1 + var(--a) * 0.01)); }
+}
+
+/* Squash, leap, stretch, land */
+@keyframes mv-hop {
+  0%, 100% { transform: translateY(0) scale(1.07, 0.91); }
+  18% { transform: translateY(calc(var(--a) * -0.45px)) scale(0.95, 1.07); }
+  46% { transform: translateY(calc(var(--a) * -1px)) scale(1, 1); }
+  74% { transform: translateY(calc(var(--a) * -0.4px)) scale(0.96, 1.05); }
+  88% { transform: translateY(0) scale(1.09, 0.89); }
+}
+
+/* Still for most of the loop, then a quick twitch */
+@keyframes mv-flick {
+  0%, 82%, 100% { transform: rotate(0deg); }
+  86% { transform: rotate(calc(var(--a) * 1deg)); }
+  90% { transform: rotate(calc(var(--a) * -0.35deg)); }
+  94% { transform: rotate(calc(var(--a) * 0.7deg)); }
+}
+
+@keyframes mv-wave {
+  0%, 56%, 100% { transform: rotate(0deg); }
+  63%, 77% { transform: rotate(calc(var(--a) * 1deg)); }
+  70%, 84% { transform: rotate(calc(var(--a) * -0.5deg)); }
+  92% { transform: rotate(calc(var(--a) * 0.4deg)); }
+}
+
+@keyframes mv-tap {
+  0%, 30%, 60%, 100% { transform: rotate(0deg); }
+  15%, 45% { transform: rotate(calc(var(--a) * 1deg)); }
+}
+
+/* Leans over, thinks about it, comes back */
+@keyframes mv-tilt {
+  0%, 12%, 100% { transform: rotate(0deg); }
+  28%, 78% { transform: rotate(calc(var(--a) * 1deg)); }
+}
+
+@keyframes mv-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(calc(var(--a) * -1px)); }
+  75% { transform: translateX(calc(var(--a) * 1px)); }
+}
+
+@keyframes mv-spin {
+  to { transform: rotate(calc(var(--a) * 1deg)); }
+}
+
+@keyframes mv-rise {
+  0% { opacity: 0; transform: translateY(6px) scale(0.7); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(calc(var(--a) * -1px)) scale(1.1); }
+}
+
+@keyframes mv-fall {
+  0% { opacity: 0; transform: translateY(0); }
+  15%, 80% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(calc(var(--a) * 1px)); }
+}
+
+@keyframes mv-pass {
+  0% { opacity: 0; transform: translateX(0); }
+  20%, 75% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(calc(var(--a) * 1px)); }
+}
+
+@keyframes mv-blink {
+  0%, 46%, 49%, 91%, 94%, 97%, 100% { transform: scaleY(1); }
+  47.5%, 92.5%, 95.5% { transform: scaleY(0.08); }
+}
+
+@keyframes mv-page {
+  0%, 68% { transform: scaleX(1); }
+  84%, 100% { transform: scaleX(-1); }
+}
+
+/* A mug, on its way to the edge */
+@keyframes mv-nudge {
+  0%, 14% { transform: translateX(0) rotate(0deg); }
+  20%, 40% { transform: translateX(6px) rotate(0deg); }
+  46%, 66% { transform: translateX(12px) rotate(0deg); }
+  72% { transform: translateX(17px) rotate(9deg); }
+  78% { transform: translateX(16px) rotate(-4deg); }
+  84%, 92% { transform: translateX(16px) rotate(4deg); }
+  100% { transform: translateX(0) rotate(0deg); }
+}
+
+@keyframes mv-push {
+  0%, 10%, 26%, 38%, 52%, 64%, 82%, 100% { transform: translateX(0); }
+  20% { transform: translateX(6px); }
+  46% { transform: translateX(12px); }
+  72% { transform: translateX(17px); }
+}
+
+@keyframes mv-puff {
+  0%, 100% { transform: scale(0.7); }
+  45%, 60% { transform: scale(var(--a)); }
+}
+
+/* Stretch forward, pull the rest along */
+@keyframes mv-inch {
+  0%, 100% { transform: scale(1, 1); }
+  40% { transform: scale(1.06, 0.96); }
+  70% { transform: scale(0.97, 1.03); }
+}
+
+@keyframes mv-lunge {
+  0%, 38%, 100% { transform: rotate(0deg); }
+  46%, 58%, 70% { transform: rotate(calc(var(--a) * 1deg)); }
+  52%, 64% { transform: rotate(calc(var(--a) * 0.6deg)); }
+}
+
+@keyframes mv-shadow {
+  0%, 88%, 100% { transform: scale(1); }
+  46% { transform: scale(var(--a)); }
+}
+
+/* One-offs: settling into a new pose, and being petted */
+.mascot-pop {
+  animation: mascot-pop 0.42s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+@keyframes mascot-pop {
+  0% { transform: scale(1.1, 0.84); }
+  45% { transform: scale(0.95, 1.06) translateY(-6px); }
+}
+
+.mascot-boing {
+  animation: mascot-boing 0.5s ease-out;
+}
+
+@keyframes mascot-boing {
+  20% { transform: scale(1.16, 0.8); }
+  45% { transform: scale(0.91, 1.12) translateY(-10px); }
+  70% { transform: scale(1.05, 0.95); }
+}
+
+.mascot-tickled {
+  animation: mascot-tickled 0.8s ease-out;
+}
+
+@keyframes mascot-tickled {
+  12%, 36%, 60% { transform: rotate(-9deg) scale(1.08, 0.92); }
+  24%, 48%, 72% { transform: rotate(9deg) scale(0.95, 1.06); }
+}
+
+.mascot-noise {
+  animation: mascot-noise 0.9s ease-out forwards;
+}
+
+@keyframes mascot-noise {
+  0% { opacity: 0; transform: translate(-50%, 14px) scale(0.6); }
+  25% { opacity: 1; transform: translate(-50%, 0) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -26px) scale(1); }
+}
+
+/* Portraits do not move */
+.mascot-still .mv {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mv,
+  .mascot-pop,
+  .mascot-boing,
+  .mascot-tickled {
+    animation: none;
+  }
+
+  .mascot-noise {
+    display: none;
+  }
+}
