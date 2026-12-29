@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlarmClock,
   Clock,
+  Database,
   Lock,
   Minus,
   Moon,
@@ -9,10 +10,12 @@ import {
   Plus,
   Shield,
   Sun,
+  Trash2,
   Volume2,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ClockFace } from '../components/ClockFace'
+import { DeleteProgressDialog } from '../components/DeleteProgressDialog'
 import { FarmMascot, type MascotMood } from '../components/FarmMascot'
 import { MascotAvatar } from '../components/MascotAvatar'
 import { useNotificationSetting } from '../hooks/useNotificationSetting'
@@ -32,17 +35,28 @@ import {
 } from '../types/pomodoro'
 import { COMPANION_CATALOG } from '../utils/farmEconomy'
 import { formatDuration } from '../utils/formatTime'
+import {
+  formatDay,
+  formatMinutes,
+  getRecordedKeys,
+  plural,
+  sumDays,
+  type History,
+} from '../utils/progressStats'
 import { soundEngine } from '../utils/soundEngine'
 
 interface CustomizePageProps {
   settings: TimerSettings
   farm: FarmState
+  history: History
+  isTimerActive: boolean
   onUpdateSettings: (patch: Partial<TimerSettings>) => void
   onApplyPreset: (preset: PresetConfig) => void
   onUnlockCompanion: (species: CompanionSpecies) => boolean
+  onDeleteProgress: (withPasture: boolean) => void
 }
 
-type SettingsSection = 'timer' | 'clock' | 'companion' | 'rules' | 'audio'
+type SettingsSection = 'timer' | 'clock' | 'companion' | 'rules' | 'audio' | 'data'
 type CompanionSubTab = 'species' | 'colors' | 'wardrobe' | 'moods'
 
 const SIDEBAR_ITEMS: {
@@ -56,6 +70,7 @@ const SIDEBAR_ITEMS: {
   { id: 'companion', label: 'Companion', hint: 'Mascot wardrobe', icon: Palette },
   { id: 'rules', label: 'Focus rules', hint: 'Guards & flow', icon: Shield },
   { id: 'audio', label: 'Audio & theme', hint: 'Sound & appearance', icon: Volume2 },
+  { id: 'data', label: 'Your data', hint: 'Delete progress', icon: Database },
 ]
 
 /** Lets you clear and retype a number; the value is applied on Enter or when you leave. */
@@ -162,14 +177,22 @@ function ClockThumbnail({ face }: { face: ClockFaceId }) {
 export function CustomizePage({
   settings,
   farm,
+  history,
+  isTimerActive,
   onUpdateSettings,
   onApplyPreset,
   onUnlockCompanion,
+  onDeleteProgress,
 }: CustomizePageProps) {
   const [section, setSection] = useState<SettingsSection>('timer')
   const [compTab, setCompTab] = useState<CompanionSubTab>('species')
   const [previewMood, setPreviewMood] = useState<MascotMood>('idle')
+  const [isDeleting, setIsDeleting] = useState(false)
   const notifications = useNotificationSetting(settings, onUpdateSettings)
+  const recorded = useMemo(() => {
+    const keys = getRecordedKeys(history)
+    return { days: keys.length, since: keys[0], focusSec: sumDays(history, keys).focus }
+  }, [history])
 
   const focusMin = Math.max(1, Math.round(settings.focusDurationSec / 60))
   const shortBreakMin = Math.max(1, Math.round(settings.shortBreakDurationSec / 60))
@@ -1267,9 +1290,79 @@ export function CustomizePage({
                 </div>
               </motion.div>
             )}
+
+            {/* ==================== SECTION 5: YOUR DATA ==================== */}
+            {section === 'data' && (
+              <motion.div
+                key="set-data"
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.12 }}
+                className="space-y-5"
+              >
+                <div>
+                  <h2 className="font-display text-lg font-bold">Your data</h2>
+                  <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    Everything is saved in this browser only
+                  </p>
+                </div>
+
+                <div
+                  className="rounded-2xl border divide-y"
+                  style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-card)' }}
+                >
+                  <div className="p-4" style={{ borderColor: 'var(--border-card)' }}>
+                    <div className="text-sm font-semibold">Recorded so far</div>
+                    <div className="text-xs font-medium mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                      {recorded.days === 0
+                        ? 'Nothing yet'
+                        : `${formatMinutes(recorded.focusSec)} of focus over ${plural(recorded.days, 'day')}, since ${formatDay(recorded.since, true)}`}
+                    </div>
+                  </div>
+
+                  <div
+                    className="p-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3"
+                    style={{ borderColor: 'var(--border-card)' }}
+                  >
+                    <div className="flex-1 min-w-[180px]">
+                      <div className="text-sm font-semibold">Delete all progress</div>
+                      <div className="text-xs font-medium mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                        Reports, streak, discoveries and personal bests. Your settings stay
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick()
+                        setIsDeleting(true)
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold cursor-pointer text-[#C24B3A] dark:text-[#E88565]"
+                      style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete…
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
           </AnimatePresence>
         </section>
       </div>
+
+      <DeleteProgressDialog
+        open={isDeleting}
+        recordedDays={recorded.days}
+        focusSec={recorded.focusSec}
+        farm={farm}
+        isTimerActive={isTimerActive}
+        onDelete={(withPasture) => {
+          setIsDeleting(false)
+          onDeleteProgress(withPasture)
+        }}
+        onCancel={() => setIsDeleting(false)}
+      />
     </div>
   )
 }

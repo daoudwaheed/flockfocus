@@ -32,6 +32,7 @@ export function createEmptyDayStats(dateKey: string = getTodayKey()): DailyStats
     xp: 0,
     coinsEarned: 0,
     timeline: [],
+    spans: [],
   }
 }
 

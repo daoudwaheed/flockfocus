@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* `dark:` follows the theme picked in the app, not the one of the system */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   :root {
     --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
@@ -22,6 +25,24 @@
     --accent-pause: #D98A2B;
     --accent-waste: #D95D4B;
     --accent-coin: #D4912A;
+    --accent-reveal: #23744C;
+
+    /* Charts: the same four hues, shifted until colour-blind readers can tell them apart */
+    --chart-focus: #2F8E60;
+    --chart-break: #3F95C8;
+    --chart-paused: #D8931B;
+    --chart-wasted: #D85039;
+    --chart-context: #CFC8BB;
+    --chart-grid: #EFEBE3;
+    --chart-axis: #D9D1C3;
+    --chart-hover: rgba(34, 32, 29, 0.045);
+
+    /* How much, from a little to a lot */
+    --heat-1: #7FC2A1;
+    --heat-2: #58A984;
+    --heat-3: #358B62;
+    --heat-4: #1F6B45;
+    --heat-5: #0F4429;
   }
 
   .dark {
@@ -35,6 +56,22 @@
     --text-primary: #F4F1EA;
     --text-secondary: #A8A298;
     --text-muted: #757068;
+    --accent-reveal: #63BF92;
+
+    --chart-focus: #36A374;
+    --chart-break: #3582AF;
+    --chart-paused: #D58819;
+    --chart-wasted: #CB442E;
+    --chart-context: #4A463E;
+    --chart-grid: #2B2925;
+    --chart-axis: #454138;
+    --chart-hover: rgba(244, 241, 234, 0.055);
+
+    --heat-1: #235A41;
+    --heat-2: #2F7A57;
+    --heat-3: #3F9C70;
+    --heat-4: #63BF92;
+    --heat-5: #9BE0BE;
   }
 
   * {
@@ -328,6 +365,24 @@ input[type='number'].no-spinner::-webkit-outer-spin-button {
 
   .flip-unfold {
     transform: none;
+    animation: none;
+  }
+}
+
+/* ---------- Progress report ---------- */
+.bar-grow {
+  transform-origin: bottom;
+  animation: bar-grow 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+@keyframes bar-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-grow {
     animation: none;
   }
 }

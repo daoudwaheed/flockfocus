@@ -92,10 +92,28 @@ export interface TimelineEvent {
   id: string
   type: TimelineEventType
   durationSec: number
+  /** When it ended. */
   timestamp: number
   label: string
   coinsEarned?: number
+
+  /* Focus sessions only, and missing on sessions logged before these were recorded */
+  task?: string
+  startedAt?: number
+  /** How long the session was meant to be. */
+  plannedSec?: number
+  /** Times it was paused, distracted, or caught on another tab. */
+  stops?: number
+  stoppedSec?: number
+  /** Focus time before the first stop. */
+  firstStopSec?: number
+  sound?: AmbientSoundType
 }
+
+export type SpanKind = 'focus' | 'break' | 'paused' | 'wasted'
+
+/** A stretch of the day. Times are in seconds, the start counted from 1970. */
+export type DaySpan = [kind: SpanKind, startSec: number, durationSec: number]
 
 export interface DailyStats {
   dateKey: string
@@ -107,6 +125,8 @@ export interface DailyStats {
   xp: number
   coinsEarned: number
   timeline: TimelineEvent[]
+  /** What happened when. Missing on days logged before this was recorded. */
+  spans?: DaySpan[]
 }
 
 export interface MascotAlert {

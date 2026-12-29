@@ -34,8 +34,10 @@ import {
   getTodayKey,
   getTotalWastedSec,
 } from '../utils/formatTime'
+import { addSpan, reclaimWasted, wasteFocusSince } from '../utils/daySpans'
+import { saveOpenedDiscoveries } from '../utils/discoveries'
 import { notifyIfAway } from '../utils/notifications'
-import { loadSession, saveSession } from '../utils/sessionStore'
+import { EMPTY_FOCUS_LOG, loadSession, saveSession, type FocusLog } from '../utils/sessionStore'
 import { soundEngine } from '../utils/soundEngine'
 import { startTicker } from '../utils/ticker'
 
@@ -43,6 +45,8 @@ import { startTicker } from '../utils/ticker'
 const CONFIRM_LEAVE_AFTER_SEC = 30
 /** Past this, a break was not overrun: the app was left open. */
 const MAX_OVERTIME_SEC = 30 * 60
+/** Log entries kept per day. The progress report reads them, so a busy day must fit. */
+const MAX_DAY_EVENTS = 300
 
 const STORAGE_KEYS = {
   settings: 'flockfocus_settings_v2',
@@ -184,6 +188,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
   const currentDistractionRef = useRef<number>(restored.distractionSec)
   const currentOvertimeWastedRef = useRef<number>(restored.overtimeWastedSec)
   const sessionFocusRef = useRef<number>(restored.sessionFocusSec)
+  const focusLogRef = useRef<FocusLog>(restored.focusLog)
   const currentBreakElapsedRef = useRef<number>(restored.breakElapsedSec)
   const celebrateTimeoutRef = useRef<number | null>(null)
   const alertTimeoutRef = useRef<number | null>(null)
@@ -192,6 +197,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     mode,
     status,
     remainingSec,
+    phaseTotalSec,
     settings,
     farm,
     cycleIndex,
@@ -203,13 +209,24 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       mode,
       status,
       remainingSec,
+      phaseTotalSec,
       settings,
       farm,
       cycleIndex,
       currentTask,
       overtimeSec,
     }
-  }, [mode, status, remainingSec, settings, farm, cycleIndex, currentTask, overtimeSec])
+  }, [
+    mode,
+    status,
+    remainingSec,
+    phaseTotalSec,
+    settings,
+    farm,
+    cycleIndex,
+    currentTask,
+    overtimeSec,
+  ])
 
   // Roll "today" over at midnight, even if the app stays open
   const [todayKey, setTodayKey] = useState<string>(() => getTodayKey())
@@ -331,11 +348,44 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
             timestamp: Date.now(),
           },
           ...day.timeline,
-        ].slice(0, 80),
+        ].slice(0, MAX_DAY_EVENTS),
       }))
     },
     [mutateToday]
   )
+
+  const clearFocusSession = useCallback(() => {
+    sessionFocusRef.current = 0
+    sessionCoinsRef.current = 0
+    focusLogRef.current = EMPTY_FOCUS_LOG
+    setSessionFocusSec(0)
+  }, [])
+
+  /** Counts a pause, distraction or tab switch against the current focus session. */
+  const countStop = useCallback(() => {
+    if (sessionFocusRef.current <= 0) return
+    const log = focusLogRef.current
+    focusLogRef.current = {
+      ...log,
+      stops: log.stops + 1,
+      firstStopSec: log.firstStopSec ?? sessionFocusRef.current,
+    }
+  }, [])
+
+  /** What the progress report needs to know about the focus session that is ending. */
+  const describeFocusSession = useCallback(() => {
+    const s = stateRef.current
+    const log = focusLogRef.current
+    return {
+      task: s.currentTask.trim() || undefined,
+      startedAt: log.startedAt ?? undefined,
+      plannedSec: s.phaseTotalSec,
+      stops: log.stops,
+      stoppedSec: log.stoppedSec,
+      firstStopSec: log.firstStopSec ?? undefined,
+      sound: s.settings.soundEnabled ? s.settings.ambientSound : ('off' as const),
+    }
+  }, [])
 
   const flushSubIntervals = useCallback(() => {
     if (currentPauseRef.current >= 2) {
@@ -417,6 +467,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       distractionSec: currentDistractionSec,
       overtimeSec,
       overtimeWastedSec: currentOvertimeWastedRef.current,
+      focusLog: focusLogRef.current,
     })
   }, [
     mode,
@@ -518,9 +569,8 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       if (curMode === 'focus') {
         const focusedSec = sessionFocusRef.current
         const grazedCoins = sessionCoinsRef.current
-        sessionFocusRef.current = 0
-        sessionCoinsRef.current = 0
-        setSessionFocusSec(0)
+        const details = describeFocusSession()
+        clearFocusSession()
 
         let harvestBonus = 0
         if (!isSkipped && focusedSec > 0) {
@@ -551,9 +601,10 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
                           ? 'Finished focus early'
                           : 'Completed focus session',
                       coinsEarned: totalSessionCoins > 0 ? totalSessionCoins : undefined,
+                      ...details,
                     },
                     ...day.timeline,
-                  ].slice(0, 80)
+                  ].slice(0, MAX_DAY_EVENTS)
                 : day.timeline,
           }))
         }
@@ -651,6 +702,8 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     [
       appendTimelineEvent,
       armTimer,
+      clearFocusSession,
+      describeFocusSession,
       flushSubIntervals,
       grantCoins,
       mutateToday,
@@ -670,6 +723,12 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       setEndsAt(lastTickRef.current + stateRef.current.remainingSec * 1000)
     }
 
+    const addStoppedTime = (sec: number) => {
+      if (sessionFocusRef.current <= 0) return
+      const log = focusLogRef.current
+      focusLogRef.current = { ...log, stoppedSec: log.stoppedSec + sec }
+    }
+
     return startTicker(() => {
       resumeFromRef.current = null
       const now = Date.now()
@@ -679,6 +738,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       const deltaSec = Math.floor(elapsedMs / 1000)
       remainderMsRef.current = elapsedMs % 1000
       if (deltaSec <= 0) return
+      const tickStartSec = (now - remainderMsRef.current) / 1000 - deltaSec
 
       const s = stateRef.current
 
@@ -704,12 +764,22 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
 
         if (usedSec > 0) {
           if (s.mode === 'focus') {
+            if (focusLogRef.current.startedAt === null) {
+              focusLogRef.current = {
+                ...focusLogRef.current,
+                startedAt: Math.round(tickStartSec * 1000),
+              }
+            }
             sessionFocusRef.current += usedSec
             setSessionFocusSec(sessionFocusRef.current)
-            mutateToday((day) => ({
-              ...day,
-              netFocusSec: day.netFocusSec + usedSec,
-            }))
+            mutateToday((day) =>
+              addSpan(
+                { ...day, netFocusSec: day.netFocusSec + usedSec },
+                'focus',
+                tickStartSec,
+                usedSec
+              )
+            )
 
             // Live sheep grazing coin accrual!
             const rates = calculateFarmRates(s.farm)
@@ -722,10 +792,14 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
             }
           } else {
             currentBreakElapsedRef.current += usedSec
-            mutateToday((day) => ({
-              ...day,
-              netBreakSec: day.netBreakSec + usedSec,
-            }))
+            mutateToday((day) =>
+              addSpan(
+                { ...day, netBreakSec: day.netBreakSec + usedSec },
+                'break',
+                tickStartSec,
+                usedSec
+              )
+            )
           }
         }
 
@@ -735,20 +809,33 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       } else if (s.status === 'paused') {
         currentPauseRef.current += deltaSec
         setCurrentPauseSec(currentPauseRef.current)
-        mutateToday((day) => ({
-          ...day,
-          pausedSec: day.pausedSec + deltaSec,
-        }))
+        addStoppedTime(deltaSec)
+        mutateToday((day) =>
+          addSpan(
+            { ...day, pausedSec: day.pausedSec + deltaSec },
+            'paused',
+            tickStartSec,
+            deltaSec
+          )
+        )
       } else if (s.status === 'distracted') {
         currentDistractionRef.current += deltaSec
         setCurrentDistractionSec(currentDistractionRef.current)
-        mutateToday((day) => ({
-          ...day,
-          wasted: {
-            ...day.wasted,
-            manualDistractionSec: day.wasted.manualDistractionSec + deltaSec,
-          },
-        }))
+        addStoppedTime(deltaSec)
+        mutateToday((day) =>
+          addSpan(
+            {
+              ...day,
+              wasted: {
+                ...day.wasted,
+                manualDistractionSec: day.wasted.manualDistractionSec + deltaSec,
+              },
+            },
+            'wasted',
+            tickStartSec,
+            deltaSec
+          )
+        )
       } else if (s.status === 'overtime') {
         const prevOt = s.overtimeSec
         const nextOt = Math.min(MAX_OVERTIME_SEC, prevOt + deltaSec)
@@ -761,13 +848,20 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
 
         if (newlyWasted > 0) {
           currentOvertimeWastedRef.current += newlyWasted
-          mutateToday((day) => ({
-            ...day,
-            wasted: {
-              ...day.wasted,
-              breakOvertimeSec: day.wasted.breakOvertimeSec + newlyWasted,
-            },
-          }))
+          mutateToday((day) =>
+            addSpan(
+              {
+                ...day,
+                wasted: {
+                  ...day.wasted,
+                  breakOvertimeSec: day.wasted.breakOvertimeSec + newlyWasted,
+                },
+              },
+              'wasted',
+              tickStartSec + (nextOt - prevOt) - newlyWasted,
+              newlyWasted
+            )
+          )
 
           if (!overtimeNudgedRef.current) {
             overtimeNudgedRef.current = true
@@ -809,30 +903,39 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       if (document.hidden) {
         tabHiddenAtRef.current = Date.now()
       } else if (tabHiddenAtRef.current !== null) {
-        const awaySec = Math.round((Date.now() - tabHiddenAtRef.current) / 1000)
+        const returnedAt = Date.now()
+        const awaySec = Math.round((returnedAt - tabHiddenAtRef.current) / 1000)
         tabHiddenAtRef.current = null
-        lastTickRef.current = Date.now()
+        lastTickRef.current = returnedAt
         remainderMsRef.current = 0
 
         if (awaySec >= s.settings.tabGuardGraceSec) {
           soundEngine.playDistracted()
-          mutateToday((day) => ({
-            ...day,
-            wasted: {
-              ...day.wasted,
-              tabAwaySec: day.wasted.tabAwaySec + awaySec,
-            },
-            timeline: [
+          countStop()
+          mutateToday((day) =>
+            addSpan(
               {
-                id: makeId(),
-                type: 'tab_away' as const,
-                durationSec: awaySec,
-                timestamp: Date.now(),
-                label: 'Switched tab during focus',
+                ...day,
+                wasted: {
+                  ...day.wasted,
+                  tabAwaySec: day.wasted.tabAwaySec + awaySec,
+                },
+                timeline: [
+                  {
+                    id: makeId(),
+                    type: 'tab_away' as const,
+                    durationSec: awaySec,
+                    timestamp: returnedAt,
+                    label: 'Switched tab during focus',
+                  },
+                  ...day.timeline,
+                ].slice(0, MAX_DAY_EVENTS),
               },
-              ...day.timeline,
-            ].slice(0, 80),
-          }))
+              'wasted',
+              returnedAt / 1000 - awaySec,
+              awaySec
+            )
+          )
           reclaimSourceRef.current = 'tab'
           pushAlert(
             'tab_caught',
@@ -846,10 +949,14 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
           setRemainingSec(nextRem)
           sessionFocusRef.current += usedSec
           setSessionFocusSec(sessionFocusRef.current)
-          mutateToday((day) => ({
-            ...day,
-            netFocusSec: day.netFocusSec + usedSec,
-          }))
+          mutateToday((day) =>
+            addSpan(
+              { ...day, netFocusSec: day.netFocusSec + usedSec },
+              'focus',
+              returnedAt / 1000 - awaySec,
+              usedSec
+            )
+          )
           if (nextRem === 0) {
             completeCurrentSession(false)
           }
@@ -859,7 +966,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
 
     document.addEventListener('visibilitychange', handleVisibility)
     return () => document.removeEventListener('visibilitychange', handleVisibility)
-  }, [completeCurrentSession, mutateToday, pushAlert])
+  }, [completeCurrentSession, countStop, mutateToday, pushAlert])
 
   // ==================== TIMER CONTROLS ====================
   const startTimer = useCallback(() => {
@@ -903,12 +1010,13 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
   const pauseTimer = useCallback(() => {
     if (status !== 'running') return
     soundEngine.playPause()
+    countStop()
     currentPauseRef.current = 0
     setCurrentPauseSec(0)
     setStatus('paused')
     lastTickRef.current = Date.now()
     remainderMsRef.current = 0
-  }, [status])
+  }, [countStop, status])
 
   const toggleStartPause = useCallback(() => {
     if (status === 'running') {
@@ -926,6 +1034,8 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     if (mode !== 'focus' || (status !== 'running' && status !== 'paused')) return
     flushSubIntervals()
     soundEngine.playDistracted()
+    // Coming from a pause, this stop is already counted
+    if (status === 'running') countStop()
     currentDistractionRef.current = 0
     setCurrentDistractionSec(0)
     setStatus('distracted')
@@ -935,7 +1045,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       'overtime',
       'Logging distraction time — tap Back to Focus when you lock back in! 👀'
     )
-  }, [flushSubIntervals, mode, pushAlert, startTimer, status])
+  }, [countStop, flushSubIntervals, mode, pushAlert, startTimer, status])
 
   /** Holds an unfinished focus session and asks what to do with it. */
   const confirmLeave = useCallback(
@@ -973,26 +1083,23 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     soundEngine.playClick()
     if (confirmLeave({ kind: 'reset' })) return
     flushSubIntervals()
-    sessionFocusRef.current = 0
-    sessionCoinsRef.current = 0
-    setSessionFocusSec(0)
+    clearFocusSession()
     currentBreakElapsedRef.current = 0
     setStatus('idle')
     armTimer(mode, settings)
-  }, [armTimer, confirmLeave, flushSubIntervals, mode, settings])
+  }, [armTimer, clearFocusSession, confirmLeave, flushSubIntervals, mode, settings])
 
   const abandonFocusSession = useCallback(() => {
     const lostSec = sessionFocusRef.current
+    const details = describeFocusSession()
     setLeaveIntent(null)
     flushSubIntervals()
-    sessionFocusRef.current = 0
-    sessionCoinsRef.current = 0
-    setSessionFocusSec(0)
+    clearFocusSession()
 
     if (lostSec > 0) {
       soundEngine.playDistracted()
       mutateToday((day) => ({
-        ...day,
+        ...(details.startedAt ? wasteFocusSince(day, details.startedAt / 1000) : day),
         netFocusSec: Math.max(0, day.netFocusSec - lostSec),
         wasted: {
           ...day.wasted,
@@ -1007,9 +1114,10 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
             label: currentTask.trim()
               ? `Abandoned: ${currentTask.trim()}`
               : 'Abandoned focus session',
+            ...details,
           },
           ...day.timeline,
-        ].slice(0, 80),
+        ].slice(0, MAX_DAY_EVENTS),
       }))
       pushAlert(
         'abandoned',
@@ -1018,7 +1126,16 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     }
 
     finishLeaving(leaveIntent)
-  }, [currentTask, finishLeaving, flushSubIntervals, leaveIntent, mutateToday, pushAlert])
+  }, [
+    clearFocusSession,
+    currentTask,
+    describeFocusSession,
+    finishLeaving,
+    flushSubIntervals,
+    leaveIntent,
+    mutateToday,
+    pushAlert,
+  ])
 
   const finishEarlyKeepFocus = useCallback(() => {
     const keptSec = sessionFocusRef.current
@@ -1032,10 +1149,9 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       return
     }
 
+    const details = describeFocusSession()
     flushSubIntervals()
-    sessionFocusRef.current = 0
-    sessionCoinsRef.current = 0
-    setSessionFocusSec(0)
+    clearFocusSession()
 
     if (keptSec > 0) {
       soundEngine.playResume()
@@ -1046,6 +1162,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
           ? `${currentTask.trim()} (partial)`
           : 'Saved partial focus',
         coinsEarned: keptCoins > 0 ? keptCoins : undefined,
+        ...details,
       })
       pushAlert('encouragement', keptMessage)
     }
@@ -1053,8 +1170,10 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     finishLeaving(leaveIntent)
   }, [
     appendTimelineEvent,
+    clearFocusSession,
     completeCurrentSession,
     currentTask,
+    describeFocusSession,
     finishLeaving,
     flushSubIntervals,
     leaveIntent,
@@ -1073,11 +1192,10 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
           durationSec: sessionFocusRef.current,
           label: currentTask.trim() || 'Partial focus block',
           coinsEarned: sessionCoinsRef.current > 0 ? sessionCoinsRef.current : undefined,
+          ...describeFocusSession(),
         })
       }
-      sessionFocusRef.current = 0
-      sessionCoinsRef.current = 0
-      setSessionFocusSec(0)
+      clearFocusSession()
       currentBreakElapsedRef.current = 0
       setStatus('idle')
       armTimer(nextMode, settings)
@@ -1085,8 +1203,10 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     [
       appendTimelineEvent,
       armTimer,
+      clearFocusSession,
       confirmLeave,
       currentTask,
+      describeFocusSession,
       flushSubIntervals,
       mode,
       settings,
@@ -1112,12 +1232,22 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       soundEngine.playToggle(true)
       if (reclaimSourceRef.current === 'closed') {
         // Time with the app closed was never logged as wasted, so there is nothing to undo
-        mutateToday((day) => ({ ...day, netFocusSec: day.netFocusSec + sec }))
+        const since = restored.awaySince ?? Date.now() - sec * 1000
+        mutateToday((day) =>
+          addSpan({ ...day, netFocusSec: day.netFocusSec + sec }, 'focus', since / 1000, sec)
+        )
         flushSubIntervals()
         setStatus('running')
       } else {
+        const log = focusLogRef.current
+        const stops = Math.max(0, log.stops - 1)
+        focusLogRef.current = {
+          ...log,
+          stops,
+          firstStopSec: stops === 0 ? null : log.firstStopSec,
+        }
         mutateToday((day) => ({
-          ...day,
+          ...reclaimWasted(day, sec),
           netFocusSec: day.netFocusSec + sec,
           wasted: {
             ...day.wasted,
@@ -1133,7 +1263,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       setRemainingSec((prev) => Math.max(1, prev - sec))
       pushAlert('encouragement', `Gotcha! Reclaimed ${formatDuration(sec)} into Net Focus 💚`)
     },
-    [flushSubIntervals, mutateToday, pushAlert]
+    [flushSubIntervals, mutateToday, pushAlert, restored]
   )
 
   const updateSettings = useCallback(
@@ -1184,9 +1314,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
       ...prev,
       [key]: createEmptyDayStats(key),
     }))
-    sessionFocusRef.current = 0
-    sessionCoinsRef.current = 0
-    setSessionFocusSec(0)
+    clearFocusSession()
     currentPauseRef.current = 0
     setCurrentPauseSec(0)
     currentDistractionRef.current = 0
@@ -1195,7 +1323,61 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     setOvertimeSec(0)
     setCycleIndex(0)
     pushAlert('encouragement', "Today's stats cleared! Your flock & coins are safe ✨")
-  }, [pushAlert])
+  }, [clearFocusSession, pushAlert])
+
+  const wipeProgress = useCallback(
+    (withPasture: boolean) => {
+      // Winds the timer down first, so whatever it still had to log goes too
+      flushSubIntervals()
+      clearFocusSession()
+      currentBreakElapsedRef.current = 0
+      coinRemainderRef.current = 0
+      setLeaveIntent(null)
+      setStatus('idle')
+      setCycleIndex(0)
+      armTimer('focus', stateRef.current.settings)
+
+      setHistory({})
+      saveOpenedDiscoveries([])
+      if (withPasture) {
+        const fresh = createInitialFarmState()
+        setFarm(fresh)
+        // The companion on screen may be one that is locked again
+        setSettings((prev) =>
+          fresh.unlockedCompanions.includes(prev.activeCompanion)
+            ? prev
+            : { ...prev, activeCompanion: DEFAULT_SETTINGS.activeCompanion }
+        )
+      }
+    },
+    [armTimer, clearFocusSession, flushSubIntervals]
+  )
+
+  // Another open tab still holds the old progress and would save it again
+  const deleteChannelRef = useRef<BroadcastChannel | null>(null)
+  useEffect(() => {
+    if (!('BroadcastChannel' in window)) return
+    const channel = new BroadcastChannel('flockfocus-delete')
+    channel.onmessage = (e: MessageEvent<{ withPasture: boolean }>) =>
+      wipeProgress(e.data.withPasture)
+    deleteChannelRef.current = channel
+    return () => channel.close()
+  }, [wipeProgress])
+
+  const deleteAllProgress = useCallback(
+    (withPasture: boolean) => {
+      soundEngine.playClick()
+      wipeProgress(withPasture)
+      deleteChannelRef.current?.postMessage({ withPasture })
+      pushAlert(
+        'encouragement',
+        withPasture
+          ? 'Progress and pasture deleted. A fresh start 🌱'
+          : 'All progress deleted. Your flock & coins are safe 🌱'
+      )
+    },
+    [pushAlert, wipeProgress]
+  )
 
   // ==================== FARM ECONOMY SHOP ACTIONS ====================
   const buySheep = useCallback((breed: SheepBreedId, count = 1): boolean => {
@@ -1343,6 +1525,7 @@ export function usePomodoroEngine(onCelebrate?: () => void) {
     updateSettings,
     applyPreset,
     resetTodayStats,
+    deleteAllProgress,
     pushAlert,
     dismissAlert,
 

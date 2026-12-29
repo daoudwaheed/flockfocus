@@ -86,6 +86,7 @@ export function App() {
     updateSettings,
     applyPreset,
     resetTodayStats,
+    deleteAllProgress,
     dismissAlert,
     buySheep,
     buySheepdog,
@@ -107,7 +108,7 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Tab') isTabbingRef.current = true
-      if (leaveIntent) return
+      if (leaveIntent || document.querySelector('[aria-modal="true"]')) return
       // Leave browser shortcuts such as Ctrl+R and Ctrl+D alone
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const target = e.target as HTMLElement | null
@@ -433,15 +434,18 @@ export function App() {
               transition={{ duration: 0.12 }}
             >
               <ProgressPage
-                todayStats={todayStats}
                 history={history}
+                todayKey={todayStats.dateKey}
                 farm={farm}
                 streakDays={streakDays}
                 mode={mode}
                 status={status}
+                sessionFocusSec={sessionFocusSec}
+                currentTask={currentTask}
                 overtimeSec={overtimeSec}
                 overtimeGraceSec={settings.overtimeGraceSec}
                 onResetToday={resetTodayStats}
+                onStartFocusing={() => navigate('focus')}
               />
             </motion.div>
           )}
@@ -457,9 +461,12 @@ export function App() {
               <CustomizePage
                 settings={settings}
                 farm={farm}
+                history={history}
+                isTimerActive={status !== 'idle'}
                 onUpdateSettings={updateSettings}
                 onApplyPreset={applyPreset}
                 onUnlockCompanion={unlockCompanion}
+                onDeleteProgress={deleteAllProgress}
               />
             </motion.div>
           )}
